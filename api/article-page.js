@@ -19,16 +19,43 @@ const STANDARD_FOOTER = "摘要由本站重新編寫，圖片版權歸原新聞�
 // via /api/article). Source names arrive from the DB as one string, so known
 // sources are mapped here; anything unlisted falls back to the stored name.
 const READ_ORIG = { en: "Read original \u2192", zh_hant: "閱讀原文 \u2192", zh_hans: "阅读原文 \u2192" };
-// Share button: one button, not ten. Mobile uses the system share sheet
-// (navigator.share — the phone's own apps, including WeChat/WhatsApp);
-// desktop opens a small panel with direct links: WhatsApp, Facebook, X,
-// Telegram, Weibo (service.weibo.com share URL) and WeChat (QR code scanned
-// with the phone — WeChat has no web share URL). Copy link is in the panel.
+// Share button: one button, not ten. Tapping it opens a small panel on
+// mobile and desktop alike (2026-12-01, #168: mobile used to jump straight
+// to the system share sheet, which hid the share-poster button). The panel
+// has direct links — WhatsApp, Facebook, X, Telegram, Weibo
+// (service.weibo.com share URL) — WeChat (QR code scanned with the phone —
+// WeChat has no web share URL), copy link, a system-share button
+// (navigator.share, only when the browser has it) and a "🖼 分享海報"
+// button that draws a 900x1240 canvas poster (cover / brand block, full
+// title, QR code of this article's URL, site name) and shows it as an
+// <img> to long-press-save. All client-side in api/article-page.js.
 const SHARE_BTN = { en: "Share", zh_hant: "分享", zh_hans: "分享" };
 const SHARE_PANEL_TITLE = { en: "Share this article", zh_hant: "分享這篇文章", zh_hans: "分享这篇文章" };
 const SHARE_COPY = { en: "Copy link", zh_hant: "複製連結", zh_hans: "复制链接" };
 const SHARE_COPIED = { en: "Copied", zh_hant: "已複製", zh_hans: "已复制" };
 const SHARE_WECHAT_HINT = { en: "Scan with WeChat to share", zh_hant: "用微信掃一掃分享", zh_hans: "用微信扫一扫分享" };
+// Share poster (2026-12-01, #168, Ktalk-style 900x1240, owner decision):
+// canvas poster = cover on top (no cover: brand colour + site logo, never
+// blank, never an AI image), full title in the middle (current language,
+// never truncated), QR code of this article's own URL + scan line, site
+// name at the bottom. The cover is fetched through the same-origin /r2/
+// path as a blob (the R2 hosts send no CORS headers, so a direct
+// crossOrigin draw would taint the canvas); the QR comes from api.qrserver
+// (Access-Control-Allow-Origin: *), so it draws cleanly.
+const SHARE_POSTER_BTN = { en: "🖼 Share poster", zh_hant: "🖼 分享海報", zh_hans: "🖼 分享海报" };
+const SHARE_SYSTEM = { en: "System share", zh_hant: "系統分享", zh_hans: "系统分享" };
+const POSTER_GENERATING = { en: "Generating…", zh_hant: "生成緊…", zh_hans: "生成中…" };
+const POSTER_HINT = { en: "Long-press to save the image, then share it to WeChat", zh_hant: "長按儲存圖片，再發去微信", zh_hans: "长按保存图片，再发去微信" };
+const POSTER_DOWNLOAD = { en: "Download image", zh_hant: "下載圖片", zh_hans: "下载图片" };
+const POSTER_SCAN = { en: "Scan to read", zh_hant: "微信掃一掃睇全文", zh_hans: "微信扫一扫看全文" };
+const POSTER_FAILED = { en: "Poster failed to generate, please try again", zh_hant: "海報生成失敗，請再試一次", zh_hans: "海报生成失败，请再试一次" };
+const POSTER_R2_HOST = "images.hkcnexpress.com";
+const POSTER_BRAND = "#d8232a";
+const POSTER_LOGO = "/assets/logo-light.png";
+const POSTER_LOGO_ON_WHITE = true;
+const POSTER_FOOTER = "港速報";
+const POSTER_BRAND_NAME = "港速報";
+const POSTER_BRAND_DOMAIN = "hkcnexpress.com";
 
 // Canonical URL: always the primary www host. The same article is served
 // from both apex and www (siteUrl follows the request host), and with no
@@ -78,6 +105,20 @@ const LANG_SCRIPT = `
   var SHARE_COPY=${JSON.stringify(SHARE_COPY)};
   var SHARE_COPIED=${JSON.stringify(SHARE_COPIED)};
   var SHARE_WECHAT_HINT=${JSON.stringify(SHARE_WECHAT_HINT)};
+  var SHARE_POSTER_BTN=${JSON.stringify(SHARE_POSTER_BTN)};
+  var SHARE_SYSTEM=${JSON.stringify(SHARE_SYSTEM)};
+  var POSTER_GENERATING=${JSON.stringify(POSTER_GENERATING)};
+  var POSTER_HINT=${JSON.stringify(POSTER_HINT)};
+  var POSTER_DOWNLOAD=${JSON.stringify(POSTER_DOWNLOAD)};
+  var POSTER_SCAN=${JSON.stringify(POSTER_SCAN)};
+  var POSTER_FAILED=${JSON.stringify(POSTER_FAILED)};
+  var POSTER_R2_HOST=${JSON.stringify(POSTER_R2_HOST)};
+  var POSTER_BRAND=${JSON.stringify(POSTER_BRAND)};
+  var POSTER_LOGO=${JSON.stringify(POSTER_LOGO)};
+  var POSTER_LOGO_ON_WHITE=${JSON.stringify(POSTER_LOGO_ON_WHITE)};
+  var POSTER_FOOTER=${JSON.stringify(POSTER_FOOTER)};
+  var POSTER_BRAND_NAME=${JSON.stringify(POSTER_BRAND_NAME)};
+  var POSTER_BRAND_DOMAIN=${JSON.stringify(POSTER_BRAND_DOMAIN)};
   var SOURCE_NAMES=${JSON.stringify(SOURCE_NAMES)};
   // Relative time + full publish date, all three languages. Same rules as
   // the list page (assets/app.js): relative only for the last 24 hours,
@@ -126,6 +167,20 @@ const LANG_SCRIPT = `
     if(sc&&sc.getAttribute('data-copied')!=='1') sc.textContent=SHARE_COPY[LANG]||SHARE_COPY.zh_hant;
     var swh=document.getElementById('shareWechatHint');
     if(swh) swh.textContent=SHARE_WECHAT_HINT[LANG]||SHARE_WECHAT_HINT.zh_hant;
+    var spb=document.getElementById('sharePosterBtn');
+    if(spb&&!posterBusy) spb.textContent=SHARE_POSTER_BTN[LANG]||SHARE_POSTER_BTN.zh_hant;
+    var ssys=document.getElementById('shareSystem');
+    if(ssys) ssys.textContent=SHARE_SYSTEM[LANG]||SHARE_SYSTEM.zh_hant;
+    var ph=document.getElementById('posterHint');
+    if(ph) ph.textContent=POSTER_HINT[LANG]||POSTER_HINT.zh_hant;
+    var pdl=document.getElementById('posterDownload');
+    if(pdl) pdl.textContent=POSTER_DOWNLOAD[LANG]||POSTER_DOWNLOAD.zh_hant;
+    var perr=document.getElementById('posterErr');
+    if(perr) perr.textContent=POSTER_FAILED[LANG]||POSTER_FAILED.zh_hant;
+    // A poster generated in another language has a stale title — clear it.
+    var pr=document.getElementById('posterResult');
+    if(pr) pr.hidden=true;
+    if(perr) perr.hidden=true;
     var pf=document.getElementById('pageFooter');
     if(pf&&pf.getAttribute('data-standard')==='1') pf.textContent=FOOTER_TEXT[LANG]||FOOTER_TEXT.zh_hant;
     if(!a) return;
@@ -198,16 +253,15 @@ const LANG_SCRIPT = `
       shareQr.src='https://api.qrserver.com/v1/create-qr-code/?size=180x180&data='+eu;
       shareQr.style.display='block'; qrFor=u;
     }
+    if(posterSysBtn) posterSysBtn.style.display=navigator.share?'':'none';
   }
   function closePanel(){ if(sharePanel) sharePanel.hidden=true; }
   if(shareBtn&&sharePanel){
+    // 2026-12-01 (#168): Share always opens the panel — on mobile too —
+    // so the "🖼 分享海報" button is reachable everywhere. System share
+    // (navigator.share) is a button inside the panel instead of a shortcut.
     shareBtn.addEventListener('click',function(ev){
       ev.stopPropagation();
-      var isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||'');
-      if(isMobile&&navigator.share){
-        navigator.share({title:curTitle(),text:curTitle(),url:curUrl()}).catch(function(){});
-        return;
-      }
       if(sharePanel.hidden){ buildShareLinks(); sharePanel.hidden=false; }
       else closePanel();
     });
@@ -237,6 +291,156 @@ const LANG_SCRIPT = `
     if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(u).then(done,function(){ fallbackCopy(u); }); }
     else fallbackCopy(u);
   });
+  // ---- Share poster (2026-12-01, #168; Ktalk-style 900x1240) ----
+  var posterBtn=document.getElementById('sharePosterBtn');
+  var posterResult=document.getElementById('posterResult');
+  var posterImg=document.getElementById('posterImg');
+  var posterHint=document.getElementById('posterHint');
+  var posterDl=document.getElementById('posterDownload');
+  var posterErr=document.getElementById('posterErr');
+  var posterSysBtn=document.getElementById('shareSystem');
+  var posterBusy=false;
+  var POSTER_FONT='"Noto Sans TC","PingFang HK","PingFang SC","Microsoft JhengHei","Microsoft YaHei",sans-serif';
+  function isMobileUA(){ return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||''); }
+  function posterUrl(){ return location.origin+location.pathname; }
+  function loadBlobImg(u){
+    return fetch(u,{credentials:'same-origin'}).then(function(r){ if(!r.ok) throw new Error('http '+r.status); return r.blob(); }).then(function(b){
+      return new Promise(function(res,rej){ var o=URL.createObjectURL(b); var im=new Image();
+        im.onload=function(){ URL.revokeObjectURL(o); res(im); };
+        im.onerror=function(){ URL.revokeObjectURL(o); rej(new Error('img')); };
+        im.src=o; });
+    });
+  }
+  function loadAnonImg(u){
+    return new Promise(function(res,rej){ var im=new Image(); im.crossOrigin='anonymous';
+      im.onload=function(){ res(im); }; im.onerror=function(){ rej(new Error('img')); }; im.src=u; });
+  }
+  function r2Path(u){
+    if(!u) return '';
+    if(u.indexOf('/r2/')===0) return u;
+    var p='https://'+POSTER_R2_HOST+'/';
+    if(u.indexOf(p)===0) return '/r2/'+u.slice(p.length);
+    if(u.charAt(0)==='/') return u;
+    return '';
+  }
+  function wrapLines(ctx,t,maxW){
+    var ch=String(t).split(''),ls=[],ln='';
+    for(var i=0;i<ch.length;i++){ var s=ln+ch[i];
+      if(ctx.measureText(s).width>maxW&&ln){ ls.push(ln); ln=ch[i]; } else { ln=s; } }
+    if(ln) ls.push(ln);
+    return ls;
+  }
+  function fitTitle(ctx,t,maxW){
+    var sizes=[56,52,48,44,40,36,32,28],i;
+    for(i=0;i<sizes.length;i++){
+      ctx.font='700 '+sizes[i]+'px '+POSTER_FONT;
+      var ls=wrapLines(ctx,t,maxW);
+      if(ls.length<=5&&ls.length*Math.round(sizes[i]*1.35)<=330) return {size:sizes[i],lines:ls};
+    }
+    ctx.font='700 28px '+POSTER_FONT;
+    return {size:28,lines:wrapLines(ctx,t,maxW).slice(0,5)};
+  }
+  function roundRectPath(x,px,py,pw,ph,pr){
+    x.beginPath();
+    x.moveTo(px+pr,py);
+    x.arcTo(px+pw,py,px+pw,py+ph,pr);
+    x.arcTo(px+pw,py+ph,px,py+ph,pr);
+    x.arcTo(px,py+ph,px,py,pr);
+    x.arcTo(px,py,px+pw,py,pr);
+    x.closePath();
+  }
+  function drawCoverFit(x,img){
+    var s=Math.max(900/img.width,560/img.height);
+    var w=900/s,h=560/s;
+    var sx=(img.width-w)/2,sy=(img.height-h)*0.25;
+    x.drawImage(img,sx,sy,w,h,0,0,900,560);
+  }
+  function drawBrandBlock(x,logo){
+    x.fillStyle=POSTER_BRAND; x.fillRect(0,0,900,560);
+    x.textAlign='center'; x.textBaseline='alphabetic';
+    if(logo){
+      if(POSTER_LOGO_ON_WHITE){
+        var lw=620,lh=lw*logo.height/logo.width;
+        roundRectPath(x,90,110,720,340,28); x.fillStyle='#ffffff'; x.fill();
+        x.drawImage(logo,(900-lw)/2,110+(340-lh)/2,lw,lh);
+        x.fillStyle='rgba(255,255,255,0.92)'; x.font='400 30px '+POSTER_FONT;
+        x.fillText(POSTER_BRAND_DOMAIN,450,505);
+      } else {
+        var lw2=560,lh2=lw2*logo.height/logo.width;
+        x.drawImage(logo,(900-lw2)/2,280-lh2/2-40,lw2,lh2);
+        x.fillStyle='rgba(255,255,255,0.92)'; x.font='400 30px '+POSTER_FONT;
+        x.fillText(POSTER_BRAND_DOMAIN,450,280+lh2/2+5);
+      }
+    } else {
+      x.fillStyle='#ffffff'; x.font='700 110px '+POSTER_FONT;
+      x.fillText(POSTER_BRAND_NAME,450,270);
+      x.fillStyle='rgba(255,255,255,0.85)'; x.font='400 34px '+POSTER_FONT;
+      x.fillText(POSTER_BRAND_DOMAIN,450,340);
+    }
+    x.textAlign='left';
+  }
+  function makePoster(){
+    if(posterBusy) return;
+    posterBusy=true;
+    if(posterBtn){ posterBtn.disabled=true; posterBtn.textContent=POSTER_GENERATING[LANG]||POSTER_GENERATING.zh_hant; }
+    if(posterErr) posterErr.hidden=true;
+    var title=curTitle(), url=posterUrl();
+    var hero=document.querySelector('.article-hero img');
+    var coverSrc=hero?(hero.getAttribute('src')||''):'';
+    var rp=r2Path(coverSrc);
+    var coverP;
+    if(rp){ coverP=loadBlobImg(rp).catch(function(){ return loadAnonImg(coverSrc).catch(function(){ return null; }); }); }
+    else if(coverSrc){ coverP=loadAnonImg(coverSrc).catch(function(){ return null; }); }
+    else { coverP=Promise.resolve(null); }
+    var qrUrl='https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data='+encodeURIComponent(url);
+    var qrP=loadAnonImg(qrUrl).catch(function(){ return null; });
+    var logoP=loadBlobImg(POSTER_LOGO).catch(function(){ return null; });
+    Promise.all([coverP,qrP,logoP]).then(function(rs){
+      var cover=rs[0],qr=rs[1],logo=rs[2];
+      var cv=document.createElement('canvas'); cv.width=900; cv.height=1240;
+      var x=cv.getContext('2d');
+      x.fillStyle='#ffffff'; x.fillRect(0,0,900,1240);
+      if(cover){ try{ drawCoverFit(x,cover); }catch(e){ drawBrandBlock(x,logo); } }
+      else { drawBrandBlock(x,logo); }
+      var fit=fitTitle(x,title,900-128);
+      var lh=Math.round(fit.size*1.35);
+      var blockH=fit.lines.length*lh;
+      var ty=600+(340-blockH)/2+fit.size;
+      x.fillStyle='#191c20'; x.textAlign='left'; x.textBaseline='alphabetic';
+      x.font='700 '+fit.size+'px '+POSTER_FONT;
+      for(var i=0;i<fit.lines.length;i++){ x.fillText(fit.lines[i],64,ty+i*lh); }
+      var qy=950;
+      if(qr){ try{ x.drawImage(qr,350,qy,200,200); }catch(e){ qr=null; } }
+      if(!qr){
+        x.fillStyle='#191c20'; x.font='400 26px '+POSTER_FONT; x.textAlign='center';
+        x.fillText(url,450,qy+100);
+      }
+      x.fillStyle='#555555'; x.font='400 30px '+POSTER_FONT; x.textAlign='center';
+      x.fillText(POSTER_SCAN[LANG]||POSTER_SCAN.zh_hant,450,1185);
+      x.fillStyle=POSTER_BRAND; x.font='700 30px '+POSTER_FONT;
+      x.fillText(POSTER_FOOTER,450,1225);
+      x.textAlign='left';
+      var du;
+      try{ du=cv.toDataURL('image/png'); }catch(e){ throw new Error('export'); }
+      posterImg.src=du;
+      if(posterDl){
+        posterDl.href=du;
+        posterDl.download='poster-'+(location.pathname.split('/').pop().replace(/\.html$/,'')||'article')+'.png';
+      }
+      posterResult.hidden=false;
+      if(posterImg.decode){ try{ posterImg.decode().catch(function(){}); }catch(e){} }
+    }).catch(function(){
+      if(posterErr) posterErr.hidden=false;
+    }).then(function(){
+      posterBusy=false;
+      if(posterBtn){ posterBtn.disabled=false; posterBtn.textContent=SHARE_POSTER_BTN[LANG]||SHARE_POSTER_BTN.zh_hant; }
+    });
+  }
+  if(posterBtn) posterBtn.addEventListener('click',function(){ makePoster(); });
+  if(posterSysBtn) posterSysBtn.addEventListener('click',function(){
+    if(navigator.share) navigator.share({title:curTitle(),text:curTitle(),url:curUrl()}).catch(function(){});
+  });
+  if(posterDl&&isMobileUA()) posterDl.style.display='none';
   setIcon(); setActive(); setLogo(); updatePubDate();
   fetch('/api/article?slug='+encodeURIComponent(aid)).then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(j){
     window.__ADATA=j.article||null; apply(window.__ADATA);
@@ -325,6 +529,17 @@ ${ogImage}<meta property="og:url" content="${esc(url)}">
 .share-wechat{text-align:center;margin:4px 0 12px}
 .share-wechat img{display:block;margin:0 auto}
 .share-wechat p{font-size:13px;color:#888;margin:8px 0 0}
+.poster-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.poster-btn{flex:1;padding:10px 14px;border:1px solid #bbb;border-radius:999px;background:transparent;color:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+.poster-btn.primary{background:#d8232a;border-color:#d8232a;color:#fff;font-weight:700}
+.poster-btn:disabled{opacity:.6;cursor:default}
+.poster-result{margin:4px 0 12px;text-align:center}
+.poster-result[hidden]{display:none}
+.poster-result img{display:block;width:100%;max-width:420px;margin:0 auto;border:1px solid #ddd;border-radius:8px}
+.poster-result p{font-size:13px;color:#888;margin:8px 0}
+.poster-result .abtn{display:inline-block;margin-top:2px}
+.poster-err{font-size:13px;color:#d8232a;text-align:center;margin:0 0 12px}
+.poster-err[hidden]{display:none}
 </style>
 <script>try{var _t=localStorage.getItem("hks_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=_t;}catch(e){}
 function logoFallback(){var b=document.getElementById("brandName");if(b)b.style.display="flex";["logoLight","logoDark"].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display="none";});}</script>
@@ -368,6 +583,16 @@ ${extrasHtml}  <div class="tags article-tags">${tags}</div>
       <a class="share-item" id="shareTg" target="_blank" rel="noopener">Telegram</a>
       <a class="share-item" id="shareWb" target="_blank" rel="noopener">微博</a>
     </div>
+    <div class="poster-row">
+      <button class="poster-btn primary" id="sharePosterBtn" type="button">🖼 分享海報</button>
+      <button class="poster-btn" id="shareSystem" type="button" style="display:none">系統分享</button>
+    </div>
+    <div class="poster-result" id="posterResult" hidden>
+      <img id="posterImg" alt="分享海報">
+      <p id="posterHint">長按儲存圖片，再發去微信</p>
+      <a class="abtn" id="posterDownload" download>下載圖片</a>
+    </div>
+    <p class="poster-err" id="posterErr" hidden>海報生成失敗，請再試一次</p>
     <div class="share-wechat">
       <img id="shareQr" alt="WeChat QR code" width="180" height="180" style="display:none">
       <p id="shareWechatHint">用微信掃一掃分享</p>

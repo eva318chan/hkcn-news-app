@@ -799,16 +799,23 @@ module.exports = async (req, res) => {
     res.status(200).send(isHead ? "" : html);
   };
   // Homepage (?home=1 via the vercel.json "/" rewrite, #180 item 2): the
-  // same shell as index.html, but #cards is pre-filled with the newest 30
-  // articles as real <a href> links so curl/Google sees them without JS.
-  // No new function — the app is at the 12-function Hobby limit.
+  // same shell index.html used to be, but #cards is pre-filled with the
+  // newest 30 articles as real <a href> links so curl/Google sees them
+  // without JS. No new function — the app is at the 12-function Hobby limit.
+  // NOTE: index.html was deleted in the same round — a static file at "/"
+  // shadows the rewrite, so the server list never fired (verified live:
+  // "/" returned the static shell byte-for-byte, 0 links). HOME_SHELL is
+  // now the only homepage copy; keep it in sync when the layout changes.
   if (req.query && req.query.home === "1") {
     try {
       const { articles } = await listArticles({ limit: 30, page: 1 });
       setCache(res, 60);
       sendHtml(homeHTML(articles));
     } catch (e) {
-      res.status(500).send(String(e.message || e).slice(0, 200));
+      // DB 唔到都唔好 500：出空殼等 assets/app.js 喺瀏覽器補 render，
+      // 同以前靜態 index.html 一樣有得睇。
+      setCache(res, 60);
+      sendHtml(homeHTML([]));
     }
     return;
   }

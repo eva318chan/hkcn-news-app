@@ -8,7 +8,7 @@ Plan: `~/workspace/goals/hkcn-news-sites-backfill-and-scheduled-updates/files/hk
 
 ```
 Reader → Vercel (hkcn-news-app)
-  ├── index.html + assets/*            static shell (same look as today)
+  ├── api/article-page.js (HOME_SHELL) homepage shell, server-rendered (#180; index.html deleted)
   ├── assets/app.js                    homepage: calls /api/articles, not data/*.json
   ├── design/202611/*.jpg              the 5 AI design images (seed copy; R2 later)
   ├── api/articles.js                  list / paginate / filter / search
@@ -547,7 +547,7 @@ How it works (`POST /api/admin/batch`, `x-ingest-secret`):
 
 Search Console 實數（報表更新至 11-27）：新聞站收錄 632／未收 2,648；體育站收錄 8／未收 1,120。
 
-- 首頁伺服器直出最新文章清單：`vercel.json` 將 `/` rewrite 去 `api/article-page?home=1`，`HOME_SHELL` 同 `index.html` 同一個殼，只係 `#cards` 預先填好最新 30 篇真 `<a href="/a/...">` 連結；`assets/app.js` 載入後照常 render，版面外觀不變，curl／Google 唔跑 JS 都數到連結。
+- 首頁伺服器直出最新文章清單：`vercel.json` 將 `/` rewrite 去 `api/article-page?home=1`，`api/article-page.js` 嘅 `HOME_SHELL`（同舊 `index.html` 一模一樣）只係 `#cards` 預先填好最新 30 篇真 `<a href="/a/...">` 連結；`assets/app.js` 載入後照常 render，版面外觀不變，curl／Google 唔跑 JS 都數到連結。`index.html` 已刪除——靜態檔喺 `/` 會蓋過 rewrite（上線驗過：`/` 原樣回靜態殼，0 條連結）；`/index.html` 308 去 `/`。DB 攞唔到文會出空殼等 `app.js` 補 render，唔會 500。
 - 文章頁加「相關文章／最新文章」5–8 條真連結（同分類優先，唔夠用最新文章補；`api/article-page.js` `getRelated`）。
 - 文章頁加 NewsArticle JSON-LD（`api/article-page.js` `jsonLd`）：headline、datePublished／dateModified（香港時間 `+08:00`；表冇 `updated_at`，dateModified 用 publish time，唔作資料）、image（封面絕對網址，冇圖唔出）、publisher（站名）、mainEntityOfPage（canonical 網址）、inLanguage `zh-Hant`；唔寫作者人名。
 - 新增 `robots.txt`：`User-agent: *`／`Allow: /`／`Disallow: /api/`／`Sitemap:` 指 `sitemap.xml` 同 `news-sitemap.xml`（www.hkcnexpress.com 網址）。

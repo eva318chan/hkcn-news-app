@@ -394,13 +394,22 @@ Supabase (needs the env vars; run only after the SQL migration).
   daily JSON), including captions and the AI-image footer where present.
   The switcher also translates the source name, the read-original and share
   buttons and the footer (2026-11-14: these were hardcoded Traditional before).
-  Share is one button, not a row of ten (2026-11-14): on mobile it opens the
-  system share sheet (`navigator.share` — the phone's own apps, including
-  WeChat/WhatsApp); on desktop it opens a panel with WhatsApp, Facebook, X,
-  Telegram, Weibo (direct share URL) and WeChat (QR code — WeChat has no web
-  share URL), plus copy link. Panel labels follow the language switcher. All
-  client-side in `api/article-page.js` (no new function — the app is at the
-  12-function Hobby limit). The homepage list uses the same treatment
+  Share is one button, not a row of ten (2026-11-14): it opens a panel on
+  mobile and desktop alike (2026-12-01, #168: mobile used to jump straight to
+  the system share sheet, which hid the poster button — system share is now a
+  button inside the panel, shown only when `navigator.share` exists). The panel
+  has WhatsApp, Facebook, X, Telegram, Weibo (direct share URL) and WeChat (QR
+  code — WeChat has no web share URL), plus copy link, plus a "🖼 分享海報"
+  button that draws a 900×1240 canvas poster (Ktalk-style, owner decision):
+  article cover on top (fetched through the same-origin `/r2/` path as a blob,
+  so the canvas never taints — the R2 host sends no CORS headers), full title
+  in the middle in the current language (never truncated, bold), QR code of
+  this article's own URL plus 「微信掃一掃睇全文」, site name at the bottom.
+  No-cover articles get a brand-red block with the site logo on a white card,
+  never blank, never an AI image. The poster is shown as an `<img>` with a
+  long-press-to-save hint; desktop also gets a download button. Panel labels
+  follow the language switcher. All client-side in `api/article-page.js` (no new
+  function — the app is at the 12-function Hobby limit). The homepage list uses the same treatment
   (2026-11-14): one ⤴ button per card, and one shared panel for the whole
   list (built once by `assets/app.js`, same links and wording, panel CSS
   injected by the same file and following the theme variables).

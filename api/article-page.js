@@ -356,7 +356,7 @@ ${caption}  <div class="card-top"><span class="cat-tag" id="catTag" data-cat="${
   <p class="lead article-summary">${esc(zhSummary)}</p>
 ${extrasHtml}  <div class="tags article-tags">${tags}</div>
   <div style="margin:20px 0;display:flex;gap:10px;flex-wrap:wrap">
-    <a class="abtn primary" style="font-size:15px;padding:10px 22px" href="${srcUrl}" target="_blank" rel="noopener" id="readOrig">閱讀原文 →</a>
+    ${srcUrl ? `<a class="abtn primary" style="font-size:15px;padding:10px 22px" href="${srcUrl}" target="_blank" rel="noopener" id="readOrig">閱讀原文 →</a>` : ""}
     <button class="abtn" style="font-size:15px;padding:10px 18px" type="button" id="shareBtn">分享</button>
   </div>
   <div id="sharePanel" class="share-panel" hidden>

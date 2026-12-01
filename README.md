@@ -531,3 +531,14 @@ How it works (`POST /api/admin/batch`, `x-ingest-secret`):
 
 - 2026-11-25：首頁／列表「分享」掣（手機系統分享）之前將成篇摘要當分享文字送出，WhatsApp 等會成篇貼出；已改為只送標題＋連結（`assets/app.js` openShare）。分享規矩：只可短 teaser＋link，絕對唔送全文。
 - 2026-11-25：列表縮圖同文章頁主圖裁切位由置中改為 `object-position:center 25%`（直度相置中裁會 cut 走主角個頭）。
+
+## 最新出文報告頁 `/report`（2026-12-01，Eddie 批准，Issue #181）
+
+取代每兩個鐘一次嘅 WhatsApp 新文通知：Eddie 自己開 link 睇。
+
+- 位置：`report/index.html`，固定網址 `https://www.hkcnexpress.com/report`（Vercel 目錄索引；體育站同一網址結構，`https://www.hksports.hk/report`）。
+- 開頁即時讀 `/api/articles?limit=100&page=1` + `page=2`（fetch `cache: "no-store"`），按 `published_at` 由新到舊，列出最近 48 小時出文；唔夠 100 篇就列最近 100 篇。
+- 每日一組：組頭顯示當日總篇數，新聞站另外顯示當日港聞（`category: hk`）篇數。每行：出文時間（香港時間，`Asia/Hong_Kong`）、繁體標題（連結去 `/a/<id>.html`）、分類（`assets/app.js` 嘅 `CATS`）、有冇封面圖（`image_url` 有冇值）。
+- 手機版：窄屏時表格變直排卡片（時間／分類／有圖徽章一行，標題一行）。
+- 唔公開收錄：`<meta name="robots" content="noindex, nofollow">`，sitemap 係由文章表即時生成（`api/sitemap.xml.js`），靜態頁唔會入去；首頁冇加連結。
+- 冇改任何現有頁面同 API。

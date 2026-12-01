@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最新出文報告 | 中港新聞速報</title>
+<meta name="description" content="中港新聞速報最新出文報告（內部頁面，不公開收錄）。">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/assets/favicon.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", sans-serif; background: #f4f5f7; color: #191c20; line-height: 1.5; }
+  header { background: #fff; border-bottom: 1px solid #e4e6eb; padding: 14px 16px; }
+  header .wrap { max-width: 960px; margin: 0 auto; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; }
+  header h1 span { color: #d8232a; }
+  header a.home { color: #d8232a; font-size: 14px; text-decoration: none; }
+  header a.home:hover { text-decoration: underline; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px 12px 40px; }
+  .meta { font-size: 14px; color: #6b7280; margin: 4px 0 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .meta button { font: inherit; font-size: 14px; padding: 4px 12px; border-radius: 8px; border: 1px solid #d8232a; background: #fff; color: #d8232a; cursor: pointer; }
+  .meta button:hover { background: #fdeeee; }
+  h2.day { font-size: 17px; margin: 24px 0 8px; padding-bottom: 6px; border-bottom: 2px solid #d8232a; }
+  h2.day .count { font-weight: normal; font-size: 14px; color: #6b7280; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e4e6eb; vertical-align: top; font-size: 15px; }
+  tbody tr:last-child td { border-bottom: 0; }
+  th { background: #eceef1; font-size: 13px; color: #3c4046; }
+  td.time { white-space: nowrap; color: #3c4046; font-variant-numeric: tabular-nums; }
+  td.cat { white-space: nowrap; }
+  td.img { white-space: nowrap; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 13px; }
+  .badge.yes { background: #e2f3e5; color: #1d6b2f; }
+  .badge.no { background: #fdecea; color: #9a2b1e; }
+  a.title { color: #191c20; text-decoration: none; }
+  a.title:hover { color: #d8232a; text-decoration: underline; }
+  .err { background: #fdecea; color: #9a2b1e; padding: 12px; border-radius: 8px; }
+  footer { max-width: 960px; margin: 0 auto; padding: 0 12px 32px; font-size: 13px; color: #6b7280; }
+  @media (max-width: 640px) {
+    thead { display: none; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tr { padding: 10px 12px; border-bottom: 1px solid #e4e6eb; }
+    tbody tr:last-child { border-bottom: 0; }
+    td { border: 0; padding: 1px 0; }
+    td.time, td.cat, td.img { display: inline; font-size: 13px; color: #6b7280; margin-right: 8px; }
+    td.title { font-size: 16px; margin: 2px 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>中港新聞速報 <span>· 最新出文報告</span></h1>
+    <a class="home" href="/">← 返回首頁</a>
+  </div>
+</header>
+<main>
+  <p class="meta"><span id="status">載入中…</span><button id="refresh" type="button">重新整理</button></p>
+  <div id="list"></div>
+</main>
+<footer>
+  <p>內部報告頁：開頁即時讀取 <code>/api/articles</code>（no-store，唔經 cache），按出文時間由新到舊，列出最近 48 小時出文（唔夠 100 篇就列最近 100 篇）。本頁設咗 <code>noindex</code>，唔入 sitemap，首頁冇連結。</p>
+</footer>
+<script>
+"use strict";
+var CATS = { hk: "港聞", china: "中國", world: "國際", finance: "財經", tech: "科技", entertainment: "娛樂", others: "副刊", columns: "名人專欄" };
+var HKT = "Asia/Hong_Kong";
+var timeFmt = new Intl.DateTimeFormat("zh-HK", { timeZone: HKT, hour: "2-digit", minute: "2-digit", hour12: false });
+var dayFmt = new Intl.DateTimeFormat("zh-HK", { timeZone: HKT, year: "numeric", month: "long", day: "numeric", weekday: "long" });
+var clockFmt = new Intl.DateTimeFormat("zh-HK", { timeZone: HKT, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+var dayKeyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: HKT, year: "numeric", month: "2-digit", day: "2-digit" });
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function load() {
+  var status = document.getElementById("status");
+  status.textContent = "載入中…";
+  Promise.all([
+    fetch("/api/articles?limit=100&page=1", { cache: "no-store" }),
+    fetch("/api/articles?limit=100&page=2", { cache: "no-store" })
+  ]).then(function (rs) {
+    if (!rs[0].ok || !rs[1].ok) throw new Error("API 回應 " + rs[0].status + " / " + rs[1].status);
+    return Promise.all([rs[0].json(), rs[1].json()]);
+  }).then(function (js) {
+    var seen = new Map();
+    (js[0].articles || []).concat(js[1].articles || []).forEach(function (a) {
+      if (a && a.id && !seen.has(a.id)) seen.set(a.id, a);
+    });
+    var all = Array.from(seen.values()).sort(function (a, b) {
+      return new Date(b.published_at) - new Date(a.published_at);
+    });
+    var cutoff = Date.now() - 48 * 3600 * 1000;
+    var shown = all.filter(function (a) { return new Date(a.published_at).getTime() >= cutoff; });
+    if (shown.length < 100) shown = all.slice(0, 100);
+    render(shown);
+    status.textContent = "更新於 " + clockFmt.format(new Date()) + "（香港時間）· 共 " + shown.length + " 篇 · 資料即時讀自 /api/articles（no-store）";
+  }).catch(function (e) {
+    document.getElementById("list").innerHTML = '<p class="err">讀唔到最新資料：' + esc(e.message) + '。請稍後再試，或者直接開 /api/articles 睇。</p>';
+    status.textContent = "載入失敗";
+  });
+}
+function render(list) {
+  var host = document.getElementById("list");
+  if (!list.length) { host.innerHTML = "<p>最近 48 小時冇新文。</p>"; return; }
+  var groups = new Map();
+  list.forEach(function (a) {
+    var k = dayKeyFmt.format(new Date(a.published_at));
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(a);
+  });
+  host.innerHTML = Array.from(groups.entries()).map(function (entry) {
+    var day = entry[0], items = entry[1];
+    var hkCount = items.filter(function (a) { return a.category === "hk"; }).length;
+    var dayLabel = dayFmt.format(new Date(day + "T12:00:00+08:00"));
+    var rows = items.map(function (a) {
+      var title = (a.title && a.title.zh_hant) || (a.title && a.title.en) || a.id;
+      var cat = CATS[a.category] || a.category || "其他";
+      var hasImg = !!a.image_url;
+      return '<tr><td class="time">' + esc(timeFmt.format(new Date(a.published_at))) + '</td>'
+        + '<td class="title"><a class="title" href="/a/' + esc(a.id) + '.html">' + esc(title) + '</a></td>'
+        + '<td class="cat">' + esc(cat) + '</td>'
+        + '<td class="img"><span class="badge ' + (hasImg ? "yes" : "no") + '">' + (hasImg ? "有圖" : "冇圖") + "</span></td></tr>";
+    }).join("");
+    return '<h2 class="day">' + esc(dayLabel) + ' <span class="count">· 共 ' + items.length + " 篇 · 港聞 " + hkCount + " 篇</span></h2>"
+      + '<table><thead><tr><th>出文時間</th><th>標題</th><th>分類</th><th>封面圖</th></tr></thead><tbody>' + rows + "</tbody></table>";
+  }).join("");
+}
+document.getElementById("refresh").addEventListener("click", load);
+load();
+</script>
+</body>
+</html>

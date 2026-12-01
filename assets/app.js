@@ -187,7 +187,7 @@ function cardHTML(a){
       <div class="card-foot">
         <span class="src">${esc(srcName(a))}</span>
         <span class="actions">
-          <a class="abtn primary" href="${esc(srcUrl(a))}" target="_blank" rel="noopener">${esc(t("readMore"))}</a>
+          ${srcUrl(a) ? `<a class="abtn primary" href="${esc(srcUrl(a))}" target="_blank" rel="noopener">${esc(t("readMore"))}</a>` : ""}
           <button class="abtn" data-share="open" data-id="${esc(a.id)}" aria-label="share">⤴</button>
         </span>
       </div>

@@ -542,3 +542,14 @@ How it works (`POST /api/admin/batch`, `x-ingest-secret`):
 - 手機版：窄屏時表格變直排卡片（時間／分類／有圖徽章一行，標題一行）。
 - 唔公開收錄：`<meta name="robots" content="noindex, nofollow">`，sitemap 係由文章表即時生成（`api/sitemap.xml.js`），靜態頁唔會入去；首頁冇加連結。
 - 冇改任何現有頁面同 API。
+
+## Google 收錄修正（2026-12-01，江仔批准，Issue #180）
+
+Search Console 實數（報表更新至 11-27）：新聞站收錄 632／未收 2,648；體育站收錄 8／未收 1,120。
+
+- 首頁伺服器直出最新文章清單：`vercel.json` 將 `/` rewrite 去 `api/article-page?home=1`，`HOME_SHELL` 同 `index.html` 同一個殼，只係 `#cards` 預先填好最新 30 篇真 `<a href="/a/...">` 連結；`assets/app.js` 載入後照常 render，版面外觀不變，curl／Google 唔跑 JS 都數到連結。
+- 文章頁加「相關文章／最新文章」5–8 條真連結（同分類優先，唔夠用最新文章補；`api/article-page.js` `getRelated`）。
+- 文章頁加 NewsArticle JSON-LD（`api/article-page.js` `jsonLd`）：headline、datePublished／dateModified（香港時間 `+08:00`；表冇 `updated_at`，dateModified 用 publish time，唔作資料）、image（封面絕對網址，冇圖唔出）、publisher（站名）、mainEntityOfPage（canonical 網址）、inLanguage `zh-Hant`；唔寫作者人名。
+- 新增 `robots.txt`：`User-agent: *`／`Allow: /`／`Disallow: /api/`／`Sitemap:` 指 `sitemap.xml` 同 `news-sitemap.xml`（www.hkcnexpress.com 網址）。
+- HEAD 支援：文章頁同首頁 HEAD 回 200（只回 headers；`curl -I` 驗收用），唔再 405；GET 行為不變。
+- 體育站嗰邊（同一輪）：apex `hksports.hk` 全部路徑 308 去 `www.hksports.hk`（Vercel domain 設定，唔係 code）；體育站 `robots.txt` 補兩行 Sitemap（www 網址）。

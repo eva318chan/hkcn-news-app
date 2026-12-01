@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Sitemap: https://www.hkcnexpress.com/sitemap.xml
+Sitemap: https://www.hkcnexpress.com/news-sitemap.xml

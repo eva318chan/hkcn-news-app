@@ -5,7 +5,7 @@
 // Template replicates the live static a/*.html pages: same classes, same
 // header, same language-switch script (adapted to fetch /api/article).
 "use strict";
-const { getArticle, siteUrl, setCache } = require("../lib/data");
+const { getArticle, listArticles, setCache } = require("../lib/data");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -472,13 +472,67 @@ function shortTeaser(s) {
   return cut + "…";
 }
 
-function pageHTML(a, base) {
+// ---- #180 (2026-12-01): Google 收錄修正 ----
+// Item 3 — NewsArticle JSON-LD. Dates are Hong Kong wall time (+08:00).
+// The articles table has no updated_at column, so dateModified is the
+// publish time (the record's only timestamp — nothing invented). The cover
+// image is absolute; imageless articles omit image entirely.
+function hktIso(iso) {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return "";
+  return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 19) + "+08:00";
+}
+function jsonLd(a, canonicalUrl) {
+  const ld = {
+    "@context": "https://schema.org",
+    "@type": "NewsArticle",
+    headline: a.title.zh_hant || a.title.en || "",
+    datePublished: hktIso(a.published_at),
+    dateModified: hktIso(a.published_at),
+    publisher: { "@type": "Organization", name: "中港新聞速報", url: CANONICAL_BASE },
+    mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl },
+    inLanguage: "zh-Hant",
+  };
+  const img = a.image_url || "";
+  if (img) ld.image = img.startsWith("/") ? CANONICAL_BASE + img : img;
+  if (!ld.datePublished) delete ld.datePublished;
+  if (!ld.dateModified) delete ld.dateModified;
+  return `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`;
+}
+
+// Item 2 (article page) — 「相關文章／最新文章」5–8 條真連結，同分類優先，
+// 唔夠就用最新文章補夠數。標題用繁體（頁面預設語言）；連結用絕對路徑。
+async function getRelated(a) {
+  try {
+    const pick = (list) => (list || []).filter((x) => x && x.id !== a.id);
+    const same = pick((await listArticles({ category: a.category, limit: 8, page: 1 })).articles);
+    if (same.length >= 5) return { heading: "相關文章", items: same.slice(0, 8) };
+    const latest = pick((await listArticles({ limit: 8, page: 1 })).articles);
+    const merged = [...same];
+    for (const x of latest) if (!merged.some((m) => m.id === x.id)) merged.push(x);
+    return { heading: same.length ? "相關文章" : "最新文章", items: merged.slice(0, 8) };
+  } catch (e) {
+    return { heading: "", items: [] };
+  }
+}
+function relatedHtml(related) {
+  if (!related.items.length) return "";
+  const lis = related.items.map((x) =>
+    `<li><a href="/a/${esc(x.id)}.html">${esc(x.title.zh_hant || x.title.en || "")}</a></li>`).join("\n    ");
+  return `<section class="related-links">
+    <h2>${esc(related.heading)}</h2>
+    <ul>
+    ${lis}
+    </ul>
+  </section>`;
+}
+
+function pageHTML(a, related) {
   const zhTitle = a.title.zh_hant || a.title.en || "";
   const zhSummary = a.summary.zh_hant || a.summary.en || "";
   const desc = shortDesc(zhSummary);
   const twDesc = shortTeaser(zhSummary);
   const tags = (a.tags.zh_hant || []).map((g) => `<button class="tag">#${esc(g)}</button>`).join("");
-  const url = `${base}/a/${a.id}.html`;
   const canonicalUrl = CANONICAL_BASE + "/a/" + a.id + ".html";
   const img = a.image_url
     ? `<div class="article-hero"><img src="${esc(a.image_url)}" alt="" referrerpolicy="no-referrer" onerror="this.closest('.article-hero').remove()"></div>`
@@ -512,8 +566,9 @@ function pageHTML(a, base) {
 <meta property="og:site_name" content="中港新聞速報 HK-China News Express">
 <meta property="og:title" content="${esc(zhTitle)}">
 <meta property="og:description" content="${esc(twDesc)}">
-${ogImage}<meta property="og:url" content="${esc(url)}">
+${ogImage}<meta property="og:url" content="${esc(canonicalUrl)}">
 <link rel="canonical" href="${esc(canonicalUrl)}">
+${jsonLd(a, canonicalUrl)}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:description" content="${esc(twDesc)}">
 <link rel="icon" href="../assets/logo-light.png">
@@ -540,6 +595,9 @@ ${ogImage}<meta property="og:url" content="${esc(url)}">
 .poster-result .abtn{display:inline-block;margin-top:2px}
 .poster-err{font-size:13px;color:#d8232a;text-align:center;margin:0 0 12px}
 .poster-err[hidden]{display:none}
+.related-links{margin:28px 0 8px}
+.related-links h2{font-size:18px;margin:0 0 10px}
+.related-links ul{margin:0;padding-left:20px;line-height:1.9}
 </style>
 <script>try{var _t=localStorage.getItem("hks_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=_t;}catch(e){}
 function logoFallback(){var b=document.getElementById("brandName");if(b)b.style.display="flex";["logoLight","logoDark"].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display="none";});}</script>
@@ -599,7 +657,7 @@ ${extrasHtml}  <div class="tags article-tags">${tags}</div>
     </div>
     <button class="abtn" id="shareCopy" type="button">複製連結</button>
   </div>
-</main>
+${relatedHtml(related)}</main>
 <footer><p id="pageFooter"${footerIsStandard ? ' data-standard="1"' : ''}>${footer}</p></footer>
 <script>${LANG_SCRIPT}</script>
 </body>
@@ -607,10 +665,151 @@ ${extrasHtml}  <div class="tags article-tags">${tags}</div>
 `;
 }
 
+
+// ---- Homepage server list (#180 item 2) ----
+// The shell below is a verbatim copy of index.html (same header/toolbar/
+// footer, same assets/app.js) — only #cards is pre-filled with the newest
+// 30 articles. Keep in sync with index.html when the layout changes; the
+// only intentional difference is the server-rendered list. assets/app.js
+// render() replaces #cards on load with the same markup, so the page looks
+// identical with JS on, and Google/curl sees real links with JS off. Card
+// links use absolute /a/ paths so a plain curl count of <a href="/a/
+// finds them. The relative time is computed at request time (the page is
+// cached 60s); the browser refreshes it afterwards, same as today.
+function fmtTimeRelHant(iso) {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return (iso || "").slice(0, 16).replace("T", " ");
+  const base = new Intl.DateTimeFormat("zh-HK", { timeZone: "Asia/Hong_Kong", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  const ms = Date.now() - d.getTime();
+  if (Number.isNaN(ms)) return base;
+  if (ms < 60000) return base + " · 剛剛";
+  const mins = Math.floor(ms / 60000);
+  if (mins < 60) return base + " · " + mins + " 分鐘前";
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return base + " · " + hrs + " 小時前";
+  return base;
+}
+
+function homeCardHTML(a) {
+  const thumb = a.image_url
+    ? `<a class="thumb" href="/a/${esc(a.id)}.html"><img src="${esc(a.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('.thumb').remove()"></a>`
+    : "";
+  const tags = (a.tags.zh_hant || []).map((g) => `<button class="tag" data-tag="${esc(g)}">#${esc(g)}</button>`).join("");
+    const src = a.source && typeof a.source === "object" ? a.source.name : a.source;
+    const srcU = a.source && typeof a.source === "object" ? a.source.url : a.source_url;
+  return `<article class="card" id="a-${esc(a.id)}">
+    ${thumb}
+    <div class="card-body">
+      <div class="card-top"><span class="cat-tag">${esc(CATS_ZH[a.category] || "副刊")}</span><span class="pub-time" data-ts="${esc(a.published_at)}">${esc(fmtTimeRelHant(a.published_at))}</span></div>
+      <h2 class="card-title"><a href="/a/${esc(a.id)}.html">${esc(a.title.zh_hant || a.title.en || "")}</a></h2>
+      <p class="card-summary">${esc(a.summary.zh_hant || a.summary.en || "")}</p>
+      <div class="tags">${tags}</div>
+      <div class="card-foot">
+        <span class="src">${esc(src || "")}</span>
+        <span class="actions">
+          ${srcU ? `<a class="abtn primary" href="${esc(srcU)}" target="_blank" rel="noopener">閱讀原文 →</a>` : ""}
+          <button class="abtn" data-share="open" data-id="${esc(a.id)}" aria-label="share">⤴</button>
+        </span>
+      </div>
+    </div>
+  </article>`;
+}
+const HOME_SHELL = `<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中港新聞速報 | HK-China News Express</title>
+<meta name="description" content="香港及中國綜合新聞，每小時更新。Hong Kong & China general news, updated hourly.">
+<meta property="og:site_name" content="中港新聞速報 HK-China News Express">
+<meta property="og:type" content="website">
+<meta property="og:title" content="中港新聞速報 | HK-China News Express">
+<meta property="og:description" content="香港及中國綜合新聞，每小時更新。Hong Kong & China general news, updated hourly.">
+<meta property="og:image" content="https://www.hkcnexpress.com/assets/og-image.jpg">
+<meta property="og:url" content="https://www.hkcnexpress.com/">
+<link rel="icon" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+<!-- Canonical: this page is served from apex and www; www is the primary host (same reason as the article pages — see api/article-page.js). -->
+<link rel="canonical" href="https://www.hkcnexpress.com/">
+<script>
+function logoFallback(){var b=document.getElementById("brandName");if(b)b.style.display="flex";["logoLight","logoDark"].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display="none";});}
+</script>
+<!-- Vercel Web Analytics: window.va stub (exactly what @vercel/analytics
+     v2 inject() does first). The script tag below is the Speed Insights tag
+     already on this page; @vercel/analytics v2 inject() loads the same
+     /_vercel/insights/script.js in production, so one tag serves both. -->
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="./" aria-label="home">
+    <img id="logoLight" class="logo-img" src="assets/logo-light.png" alt="中港新聞速報 HK-China News Express" onerror="logoFallback()">
+    <img id="logoDark" class="logo-img" src="assets/logo-dark.png" alt="中港新聞速報 HK-China News Express" style="display:none" onerror="logoFallback()">
+    <span class="brand-name" id="brandName" style="display:none"><strong data-i18n="siteName">中港新聞速報</strong><small>HK-CHINA NEWS EXPRESS</small></span>
+  </a>
+  <div class="controls">
+    <div class="lang-switch" role="group" aria-label="language">
+      <button data-lang="en">EN</button><button data-lang="zh_hant">繁</button><button data-lang="zh_hans">简</button>
+    </div>
+    <button id="themeBtn" class="icon-btn" aria-label="theme">🌙</button>
+  </div>
+</header>
+
+<main>
+  <section class="toolbar">
+    <input id="search" class="searchbar" data-i18n-ph="search" placeholder="搜尋新聞、標籤、球隊…" autocomplete="off">
+    <div id="catChips" class="chips"></div>
+    <div id="dateChips" class="chips"></div>
+  </section>
+  <div id="meta" class="meta"></div>
+  <section id="cards" class="cards"><!--SERVER_CARDS--></section>
+  <p id="empty" class="empty" hidden data-i18n="noResult"></p>
+  <div class="loadmore"><button id="loadMore" class="btn ghost" data-i18n="loadMore" hidden></button></div>
+</main>
+
+<footer>
+  <p data-i18n="footer"></p>
+  <p style="margin-top:6px">中港新聞速報 · HK-China News Express</p>
+</footer>
+
+<div id="toast" class="toast"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>
+`;
+function homeHTML(articles) {
+  const cards = (articles || []).map(homeCardHTML).join("\n");
+  return HOME_SHELL.replace("<!--SERVER_CARDS-->", cards);
+}
+
 module.exports = async (req, res) => {
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
+  // #180 item 1: Bella 驗收用 `curl -I`，HEAD 要似 GET 咁回 200（只回
+  // headers，唔回 body），唔係 405。GET 行為不變。
+  const isHead = req.method === "HEAD";
+  if (req.method !== "GET" && !isHead) {
+    res.setHeader("Allow", "GET, HEAD");
     res.status(405).json({ ok: false, error: "method not allowed" });
+    return;
+  }
+  const sendHtml = (html) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.status(200).send(isHead ? "" : html);
+  };
+  // Homepage (?home=1 via the vercel.json "/" rewrite, #180 item 2): the
+  // same shell as index.html, but #cards is pre-filled with the newest 30
+  // articles as real <a href> links so curl/Google sees them without JS.
+  // No new function — the app is at the 12-function Hobby limit.
+  if (req.query && req.query.home === "1") {
+    try {
+      const { articles } = await listArticles({ limit: 30, page: 1 });
+      setCache(res, 60);
+      sendHtml(homeHTML(articles));
+    } catch (e) {
+      res.status(500).send(String(e.message || e).slice(0, 200));
+    }
     return;
   }
   const slug = String((req.query || {}).slug || "").trim();
@@ -618,9 +817,9 @@ module.exports = async (req, res) => {
   try {
     const a = await getArticle(slug);
     if (!a) { res.status(404).send("not found"); return; }
+    const related = await getRelated(a);
     setCache(res, 60);
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.status(200).send(pageHTML(a, siteUrl(req)));
+    sendHtml(pageHTML(a, related));
   } catch (e) {
     res.status(500).send(String(e.message || e).slice(0, 200));
   }
